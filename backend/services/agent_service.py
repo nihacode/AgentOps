@@ -1,4 +1,7 @@
 
+# manages registered agents.
+
+
 from uuid import uuid4
 from datetime import datetime, timezone
 
