@@ -1,10 +1,15 @@
+
 from fastapi import FastAPI
+from backend.api.agents import router as agent_router
 
 app = FastAPI(
     title="AgentOps",
     description="AI Agent Monitoring and Optimization Platform",
     version="1.0.0"
 )
+
+# This registers all three agent endpoints with our main FastAPI application.
+app.include_router(agent_router)
 
 
 @app.get("/")
