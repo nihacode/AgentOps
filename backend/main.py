@@ -1,6 +1,7 @@
 
 from fastapi import FastAPI
 from backend.api.agents import router as agent_router
+from backend.api.executions import router as execution_router
 
 app = FastAPI(
     title="AgentOps",
@@ -10,6 +11,9 @@ app = FastAPI(
 
 # This registers all three agent endpoints with our main FastAPI application.
 app.include_router(agent_router)
+
+
+app.include_router(execution_router)
 
 
 @app.get("/")
