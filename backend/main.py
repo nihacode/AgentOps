@@ -3,6 +3,8 @@ from fastapi import FastAPI
 from backend.api.agents import router as agent_router
 from backend.api.executions import router as execution_router
 
+from backend.api.llm_events import router as llm_events_router
+
 app = FastAPI(
     title="AgentOps",
     description="AI Agent Monitoring and Optimization Platform",
@@ -12,8 +14,10 @@ app = FastAPI(
 # This registers all three agent endpoints with our main FastAPI application.
 app.include_router(agent_router)
 
-
 app.include_router(execution_router)
+
+# Make LLM monitoring endpoints available through FastAPI.
+app.include_router(llm_events_router)
 
 
 @app.get("/")
