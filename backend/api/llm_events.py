@@ -7,6 +7,9 @@ from backend.models.llm_request import LLMRequest
 # Import the existing Gemini service.
 from backend.services.llm_service import generate_response
 
+# Import the service that calculates LLM analytics.
+from backend.services.analytics_service import get_llm_analytics
+
 from fastapi import APIRouter, HTTPException
 from uuid import UUID
 
@@ -29,6 +32,19 @@ def list_llm_events():
     return get_all_llm_events()
 
 
+# Expose aggregate LLM performance metrics through an API.
+@router.get("/analytics")
+def retrieve_llm_analytics():
+    return get_llm_analytics()
+
+
+# Generate one LLM response and record its monitoring event.
+@router.post("/test-request")
+def create_test_llm_event(request: LLMRequest):
+    result = generate_response(request.prompt)
+    return result
+
+
 # Retrieve one event using its unique UUID.
 @router.get("/{event_id}", response_model=LLMEvent)
 def retrieve_llm_event(event_id: UUID):
@@ -43,9 +59,3 @@ def retrieve_llm_event(event_id: UUID):
         )
 
     return event
-
-# Generate one LLM response and record its monitoring event.
-@router.post("/test-request")
-def create_test_llm_event(request: LLMRequest):
-    result = generate_response(request.prompt)
-    return result
