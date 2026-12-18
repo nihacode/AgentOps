@@ -1,4 +1,4 @@
-# Manages task executions using PostgreSQL.
+# Manages task executions using PostgreSQL and Gemini.
 
 from uuid import UUID
 from datetime import datetime, timezone
@@ -12,14 +12,15 @@ from backend.models.db_models import ExecutionDB
 from backend.database.database import SessionLocal
 
 from backend.services.agent_service import get_agent_by_id
+from backend.services.llm_service import generate_response
 
 
-# Start an execution and permanently store its result in PostgreSQL.
+# Start an execution and process its task using Gemini.
 def start_execution(
     agent_id: UUID,
     execution_data: ExecutionCreate
 ):
-    # Check whether the agent exists in PostgreSQL.
+    # Verify that the requested agent exists.
     agent = get_agent_by_id(agent_id)
 
     if agent is None:
@@ -28,7 +29,7 @@ def start_execution(
     db = SessionLocal()
 
     try:
-        # Create a new execution record with queued status.
+        # Create and save the execution before calling Gemini.
         execution = ExecutionDB(
             agent_id=agent_id,
             task=execution_data.task,
@@ -38,7 +39,6 @@ def start_execution(
             completed_at=None
         )
 
-        # Add the execution to the database session.
         db.add(execution)
         db.commit()
         db.refresh(execution)
@@ -47,21 +47,21 @@ def start_execution(
         execution.status = "running"
         db.commit()
 
-        # Simulate the agent processing the task.
-        result = (
-            f"{agent.name} successfully processed "
-            f"the task: {execution_data.task}"
+        # Send the task to Gemini and link its event to this execution.
+        llm_result = generate_response(
+            prompt=execution_data.task,
+            agent_id=agent_id,
+            execution_id=execution.id
         )
 
-        # Store the result and mark execution as completed.
-        execution.result = result
+        # Save Gemini's response as the execution result.
+        execution.result = llm_result["text"]
         execution.status = "completed"
         execution.completed_at = datetime.now(timezone.utc)
 
         db.commit()
         db.refresh(execution)
 
-        # Return the execution as a Pydantic response.
         return ExecutionResponse(
             id=execution.id,
             agent_id=execution.agent_id,
@@ -73,12 +73,27 @@ def start_execution(
         )
 
     except Exception as error:
-        # Roll back any incomplete database transaction.
+        # Roll back any unfinished database changes.
         db.rollback()
-        raise error
+
+        # Mark the already-created execution as failed.
+        if "execution" in locals():
+            execution = (
+                db.query(ExecutionDB)
+                .filter(ExecutionDB.id == execution.id)
+                .first()
+            )
+
+            if execution is not None:
+                execution.status = "failed"
+                execution.result = str(error)
+                execution.completed_at = datetime.now(timezone.utc)
+                db.commit()
+
+        raise
 
     finally:
-        # Always close the database session.
+        # Close the database session.
         db.close()
 
 
