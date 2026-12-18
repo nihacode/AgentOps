@@ -6,9 +6,9 @@
 # Latency is the time it takes to get a response after sending a request
 
 
-# Analytics service calculates statistics from recorded LLM events.
+# Analytics service calculates statistics from PostgreSQL LLM events.
 
-from backend.services.llm_monitoring_service import llm_events
+from backend.services.llm_monitoring_service import get_all_llm_events
 
 
 # Store model-specific pricing in USD per million tokens.
@@ -23,10 +23,8 @@ MODEL_PRICING = {
 # Calculate estimated cost using input and output token usage.
 def calculate_llm_cost(model, input_tokens, output_tokens):
 
-    # Retrieve the pricing information for the requested model.
     pricing = MODEL_PRICING.get(model)
 
-    # Return None when pricing is unavailable rather than inventing a cost.
     if pricing is None:
         return None
 
@@ -47,10 +45,8 @@ def build_breakdown(events, group_field):
     breakdown = {}
 
     for event in events:
-        # Dynamically retrieve the provider or model name.
         key = getattr(event, group_field)
 
-        # Initialize statistics for a new provider or model.
         if key not in breakdown:
             breakdown[key] = {
                 "requests": 0,
@@ -62,7 +58,6 @@ def build_breakdown(events, group_field):
 
         stats = breakdown[key]
 
-        # Update request and performance statistics.
         stats["requests"] += 1
         stats["total_latency_ms"] += event.latency_ms
         stats["total_tokens"] += (
@@ -74,13 +69,11 @@ def build_breakdown(events, group_field):
         else:
             stats["failed_requests"] += 1
 
-    # Calculate average latency for each provider or model.
     for stats in breakdown.values():
         stats["average_latency_ms"] = round(
             stats["total_latency_ms"] / stats["requests"], 2
         )
 
-        # Remove the intermediate latency sum.
         del stats["total_latency_ms"]
 
     return breakdown
@@ -88,29 +81,30 @@ def build_breakdown(events, group_field):
 
 # Calculate aggregate statistics from all recorded LLM events.
 def get_llm_analytics():
-    # Calculate estimated cost for all recorded LLM events.
+
+    # Fetch monitoring events from PostgreSQL.
+    llm_events = get_all_llm_events()
+
     total_estimated_cost = sum(
         calculate_llm_cost(
             event.model,
             event.input_tokens,
-            event.output_tokens,
+            event.output_tokens
         ) or 0
         for event in llm_events
     )
 
-    # Identify events whose model pricing is not configured.
     unpriced_requests = sum(
         1 for event in llm_events
         if calculate_llm_cost(
             event.model,
             event.input_tokens,
-            event.output_tokens,
+            event.output_tokens
         ) is None
     )
 
     total_requests = len(llm_events)
 
-    # Count successful and failed requests separately.
     successful_requests = sum(
         1 for event in llm_events if event.status == "success"
     )
@@ -119,7 +113,6 @@ def get_llm_analytics():
         1 for event in llm_events if event.status == "failure"
     )
 
-    # Calculate success and failure percentages safely.
     success_rate = (
         successful_requests / total_requests * 100
         if total_requests > 0 else 0
@@ -130,13 +123,11 @@ def get_llm_analytics():
         if total_requests > 0 else 0
     )
 
-    # Calculate average response time across all requests.
     average_latency = (
         sum(event.latency_ms for event in llm_events) / total_requests
         if total_requests > 0 else 0
     )
 
-    # Calculate total input and output token consumption.
     total_input_tokens = sum(
         event.input_tokens for event in llm_events
     )
@@ -145,7 +136,6 @@ def get_llm_analytics():
         event.output_tokens for event in llm_events
     )
 
-    # Generate detailed provider and model performance reports.
     provider_breakdown = build_breakdown(
         llm_events, "provider"
     )
@@ -154,7 +144,6 @@ def get_llm_analytics():
         llm_events, "model"
     )
 
-    # Return all calculated metrics in one response.
     return {
         "total_estimated_cost_usd": round(total_estimated_cost, 8),
         "unpriced_requests": unpriced_requests,
