@@ -1,7 +1,10 @@
-# Manages task executions using PostgreSQL and Gemini.
+
+# Manages task executions using PostgreSQL, Gemini and OpenTelemetry.
 
 from uuid import UUID
 from datetime import datetime, timezone
+
+from opentelemetry.trace import Status, StatusCode
 
 from backend.models.execution import (
     ExecutionCreate,
@@ -13,88 +16,110 @@ from backend.database.database import SessionLocal
 
 from backend.services.agent_service import get_agent_by_id
 from backend.services.llm_service import generate_response
+from backend.services.tracing_service import tracer
 
 
-# Start an execution and process its task using Gemini.
+# Start and trace an agent execution.
 def start_execution(
     agent_id: UUID,
     execution_data: ExecutionCreate
 ):
-    # Verify that the requested agent exists.
-    agent = get_agent_by_id(agent_id)
 
-    if agent is None:
-        return None
+    # Create a parent span for the complete execution.
+    with tracer.start_as_current_span("agent.execute") as span:
 
-    db = SessionLocal()
+        span.set_attribute("agent.id", str(agent_id))
+        span.set_attribute("execution.task_length", len(execution_data.task))
 
-    try:
-        # Create and save the execution before calling Gemini.
-        execution = ExecutionDB(
-            agent_id=agent_id,
-            task=execution_data.task,
-            status="queued",
-            result=None,
-            started_at=datetime.now(timezone.utc),
-            completed_at=None
-        )
+        # Verify that the agent exists.
+        agent = get_agent_by_id(agent_id)
 
-        db.add(execution)
-        db.commit()
-        db.refresh(execution)
+        if agent is None:
+            span.set_attribute("execution.status", "agent_not_found")
+            return None
 
-        # Mark the execution as running.
-        execution.status = "running"
-        db.commit()
+        db = SessionLocal()
+        execution = None
 
-        # Send the task to Gemini and link its event to this execution.
-        llm_result = generate_response(
-            prompt=execution_data.task,
-            agent_id=agent_id,
-            execution_id=execution.id
-        )
-
-        # Save Gemini's response as the execution result.
-        execution.result = llm_result["text"]
-        execution.status = "completed"
-        execution.completed_at = datetime.now(timezone.utc)
-
-        db.commit()
-        db.refresh(execution)
-
-        return ExecutionResponse(
-            id=execution.id,
-            agent_id=execution.agent_id,
-            task=execution.task,
-            status=execution.status,
-            result=execution.result,
-            started_at=execution.started_at,
-            completed_at=execution.completed_at
-        )
-
-    except Exception as error:
-        # Roll back any unfinished database changes.
-        db.rollback()
-
-        # Mark the already-created execution as failed.
-        if "execution" in locals():
-            execution = (
-                db.query(ExecutionDB)
-                .filter(ExecutionDB.id == execution.id)
-                .first()
+        try:
+            # Create a new execution record.
+            execution = ExecutionDB(
+                agent_id=agent_id,
+                task=execution_data.task,
+                status="queued",
+                result=None,
+                started_at=datetime.now(timezone.utc),
+                completed_at=None
             )
 
+            db.add(execution)
+            db.commit()
+            db.refresh(execution)
+
+            span.set_attribute(
+                "execution.id", str(execution.id)
+            )
+
+            # Mark the execution as running.
+            execution.status = "running"
+            db.commit()
+
+            # Call Gemini. Its span becomes a child of this span.
+            llm_result = generate_response(
+                prompt=execution_data.task,
+                agent_id=agent_id,
+                execution_id=execution.id
+            )
+
+            # Save Gemini's response.
+            execution.result = llm_result["text"]
+            execution.status = "completed"
+            execution.completed_at = datetime.now(timezone.utc)
+
+            db.commit()
+            db.refresh(execution)
+
+            span.set_attribute("execution.status", "completed")
+
+            return ExecutionResponse(
+                id=execution.id,
+                agent_id=execution.agent_id,
+                task=execution.task,
+                status=execution.status,
+                result=execution.result,
+                started_at=execution.started_at,
+                completed_at=execution.completed_at
+            )
+
+        except Exception as error:
+            # Mark the parent execution span as failed.
+            span.set_status(
+                Status(StatusCode.ERROR, str(error))
+            )
+            span.record_exception(error)
+            span.set_attribute("execution.status", "failed")
+
+            # Roll back unfinished database changes.
+            db.rollback()
+
+            # Persist the failed execution status.
             if execution is not None:
-                execution.status = "failed"
-                execution.result = str(error)
-                execution.completed_at = datetime.now(timezone.utc)
-                db.commit()
+                failed_execution = (
+                    db.query(ExecutionDB)
+                    .filter(ExecutionDB.id == execution.id)
+                    .first()
+                )
 
-        raise
+                if failed_execution is not None:
+                    failed_execution.status = "failed"
+                    failed_execution.result = str(error)
+                    failed_execution.completed_at = datetime.now(timezone.utc)
+                    db.commit()
 
-    finally:
-        # Close the database session.
-        db.close()
+            raise
+
+        finally:
+            db.close()
 
 
 # Retrieve all executions from PostgreSQL.

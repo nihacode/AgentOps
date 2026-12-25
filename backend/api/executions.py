@@ -5,6 +5,7 @@
 
 
 from fastapi import APIRouter, HTTPException
+from google.genai.errors import APIError
 from uuid import UUID
 
 from backend.models.execution import (
@@ -31,7 +32,14 @@ def create_execution(
     agent_id: UUID,
     execution_data: ExecutionCreate
 ):
-    execution = start_execution(agent_id, execution_data)
+    try:
+        execution = start_execution(agent_id, execution_data)
+    except APIError as error:
+        status_code = error.code if error.code in (429, 503) else 502
+        raise HTTPException(
+            status_code=status_code,
+            detail=f"LLM provider error ({error.code}): {error.message or str(error)}"
+        )
 
     if execution is None:
         raise HTTPException(

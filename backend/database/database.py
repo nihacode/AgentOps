@@ -1,9 +1,11 @@
-
 import os
 from dotenv import load_dotenv
 from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 from sqlalchemy.engine import URL
+
+# Enable OpenTelemetry instrumentation for SQLAlchemy.
+from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
 
 # Load environment variables from the project root .env file.
 load_dotenv()
@@ -20,6 +22,9 @@ DATABASE_URL = URL.create(
 
 # Create the SQLAlchemy database engine.
 engine = create_engine(DATABASE_URL)
+
+# Automatically trace SQLAlchemy database operations.
+SQLAlchemyInstrumentor().instrument(engine=engine)
 
 # Create sessions for database operations.
 SessionLocal = sessionmaker(

@@ -11,6 +11,7 @@ from backend.services.llm_service import generate_response
 from backend.services.analytics_service import get_llm_analytics
 
 from fastapi import APIRouter, HTTPException
+from google.genai.errors import APIError
 from uuid import UUID
 
 from backend.models.llm_event import LLMEvent
@@ -41,8 +42,15 @@ def retrieve_llm_analytics():
 # Generate one LLM response and record its monitoring event.
 @router.post("/test-request")
 def create_test_llm_event(request: LLMRequest):
-    result = generate_response(request.prompt)
-    return result
+    try:
+        result = generate_response(request.prompt)
+        return result
+    except APIError as error:
+        status_code = error.code if error.code in (429, 503) else 502
+        raise HTTPException(
+            status_code=status_code,
+            detail=f"LLM provider error ({error.code}): {error.message or str(error)}"
+        )
 
 
 # Retrieve one event using its unique UUID.
