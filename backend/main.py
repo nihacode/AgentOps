@@ -5,10 +5,12 @@ from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from backend.services.tracing_service import tracer
 
 from fastapi import FastAPI
+
 from backend.api.agents import router as agent_router
 from backend.api.executions import router as execution_router
-
 from backend.api.llm_events import router as llm_events_router
+from backend.api.evaluations import router as evaluations_router
+
 
 app = FastAPI(
     title="AgentOps",
@@ -19,13 +21,17 @@ app = FastAPI(
 # Automatically trace incoming API requests.
 FastAPIInstrumentor.instrument_app(app)
 
-# This registers all three agent endpoints with our main FastAPI application.
+# Register agent management endpoints.
 app.include_router(agent_router)
 
+# Register execution management endpoints.
 app.include_router(execution_router)
 
-# Make LLM monitoring endpoints available through FastAPI.
+# Register LLM monitoring endpoints.
 app.include_router(llm_events_router)
+
+# Register evaluation endpoints.
+app.include_router(evaluations_router)
 
 
 @app.get("/")

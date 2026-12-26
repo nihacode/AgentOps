@@ -1,0 +1,62 @@
+# API endpoints for creating and retrieving execution evaluations.
+
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException
+
+from backend.models.evaluation import EvaluationResponse
+from backend.services.evaluation_service import (
+    evaluate_execution,
+    get_all_evaluations,
+    get_evaluation_by_id
+)
+
+
+router = APIRouter(
+    prefix="/evaluations",
+    tags=["Evaluations"]
+)
+
+
+# Evaluate a completed execution and return its quality scores.
+@router.post(
+    "/executions/{execution_id}",
+    response_model=EvaluationResponse
+)
+def create_evaluation(execution_id: UUID):
+    try:
+        return evaluate_execution(execution_id)
+
+    except ValueError as error:
+        message = str(error)
+
+        if message == "Execution not found.":
+            raise HTTPException(
+                status_code=404,
+                detail=message
+            )
+
+        raise HTTPException(
+            status_code=400,
+            detail=message
+        )
+
+
+# Retrieve all saved evaluations.
+@router.get("/", response_model=list[EvaluationResponse])
+def read_evaluations():
+    return get_all_evaluations()
+
+
+# Retrieve one evaluation by its ID.
+@router.get("/{evaluation_id}", response_model=EvaluationResponse)
+def read_evaluation(evaluation_id: UUID):
+    evaluation = get_evaluation_by_id(evaluation_id)
+
+    if evaluation is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Evaluation not found."
+        )
+
+    return evaluation

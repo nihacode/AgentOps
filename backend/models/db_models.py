@@ -1,7 +1,5 @@
-# Three database tables:
-# - agents — Stores registered AI agents.
-# - executions — Stores their execution history.
-# - llm_events — Stores individual LLM interactions.
+# Database models for agents, executions, LLM events, and evaluations.
+
 import uuid
 
 from sqlalchemy import (
@@ -50,9 +48,10 @@ class ExecutionDB(Base):
     started_at = Column(DateTime(timezone=True), nullable=False)
     completed_at = Column(DateTime(timezone=True), nullable=True)
 
-    # Connect an execution to its agent and LLM events.
+    # Connect an execution to its agent, LLM events, and evaluations.
     agent = relationship("AgentDB", back_populates="executions")
     llm_events = relationship("LLMEventDB", back_populates="execution")
+    evaluations = relationship("EvaluationDB", back_populates="execution")
 
 
 # Store individual LLM requests and monitoring information.
@@ -82,3 +81,26 @@ class LLMEventDB(Base):
 
     # Connect an LLM event to its execution.
     execution = relationship("ExecutionDB", back_populates="llm_events")
+
+
+# Store quality evaluation results for completed executions.
+class EvaluationDB(Base):
+    __tablename__ = "evaluations"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    execution_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("executions.id"),
+        nullable=False
+    )
+
+    relevance_score = Column(Float, nullable=False)
+    completeness_score = Column(Float, nullable=False)
+    clarity_score = Column(Float, nullable=False)
+    overall_score = Column(Float, nullable=False)
+
+    feedback = Column(Text, nullable=True)
+    evaluated_at = Column(DateTime(timezone=True), nullable=False)
+
+    # Connect an evaluation to the execution it assesses.
+    execution = relationship("ExecutionDB", back_populates="evaluations")
