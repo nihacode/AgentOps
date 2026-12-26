@@ -12,6 +12,7 @@ from backend.services.evaluation_service import (
     evaluate_execution_with_judge
 )
 
+from backend.services.evaluation_comparison_service import compare_evaluations
 
 router = APIRouter(
     prefix="/evaluations",
@@ -88,4 +89,22 @@ def evaluate_execution_using_judge(execution_id: UUID):
             status_code=502,
             detail=f"LLM judge evaluation failed: {str(error)}"
         )
+        
+
+# Compare rule-based and LLM judge evaluations for an execution.
+@router.get("/executions/{execution_id}/compare")
+def compare_execution_evaluations(execution_id: UUID):
+    result = compare_evaluations(execution_id)
+
+    if result is None:
+        raise HTTPException(
+            status_code=404,
+            detail=(
+                "Both rule-based and LLM judge evaluations "
+                "are required for comparison."
+            )
+        )
+
+    return result
+
 
