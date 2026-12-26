@@ -97,6 +97,15 @@ class EvaluationDB(Base):
     relevance_score = Column(Float, nullable=False)
     completeness_score = Column(Float, nullable=False)
     clarity_score = Column(Float, nullable=False)
+
+    # New fields for LLM-as-a-Judge.
+    accuracy_score = Column(Float, nullable=True)
+    evaluation_method = Column(
+        String(30),
+        nullable=False,
+        default="rule_based"
+    )
+
     overall_score = Column(Float, nullable=False)
 
     feedback = Column(Text, nullable=True)

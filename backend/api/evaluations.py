@@ -8,7 +8,8 @@ from backend.models.evaluation import EvaluationResponse
 from backend.services.evaluation_service import (
     evaluate_execution,
     get_all_evaluations,
-    get_evaluation_by_id
+    get_evaluation_by_id,
+    evaluate_execution_with_judge
 )
 
 
@@ -60,3 +61,31 @@ def read_evaluation(evaluation_id: UUID):
         )
 
     return evaluation
+
+
+# Run an AI-powered evaluation on a completed execution.
+@router.post("/executions/{execution_id}/judge")
+def evaluate_execution_using_judge(execution_id: UUID):
+    try:
+        return evaluate_execution_with_judge(execution_id)
+
+    except ValueError as error:
+        message = str(error)
+
+        if message == "Execution not found.":
+            raise HTTPException(status_code=404, detail=message)
+
+        if message == "Only completed executions can be evaluated.":
+            raise HTTPException(status_code=400, detail=message)
+
+        if message == "Execution has no result to evaluate.":
+            raise HTTPException(status_code=400, detail=message)
+
+        raise HTTPException(status_code=400, detail=message)
+
+    except Exception as error:
+        raise HTTPException(
+            status_code=502,
+            detail=f"LLM judge evaluation failed: {str(error)}"
+        )
+

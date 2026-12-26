@@ -1,20 +1,21 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict
 
 
-# Define the evaluation data returned by AgentOps.
 class EvaluationResponse(BaseModel):
     id: UUID
     execution_id: UUID
 
-    relevance_score: float = Field(ge=0, le=10)
-    completeness_score: float = Field(ge=0, le=10)
-    clarity_score: float = Field(ge=0, le=10)
-    overall_score: float = Field(ge=0, le=10)
+    relevance_score: float
+    completeness_score: float
+    clarity_score: float
+    accuracy_score: float | None = None
+    overall_score: float
 
+    evaluation_method: str
     feedback: str | None = None
     evaluated_at: datetime
 
-    model_config = {"from_attributes": True}
+    model_config = ConfigDict(from_attributes=True)

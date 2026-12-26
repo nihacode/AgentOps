@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 from backend.database.database import SessionLocal
 from backend.models.db_models import ExecutionDB, EvaluationDB
 from backend.models.evaluation import EvaluationResponse
+from backend.services.judge_service import evaluate_with_llm_judge
 
 
 # Common words are excluded because they contribute little to keyword matching.
@@ -212,3 +213,73 @@ def get_evaluation_by_id(
 
     finally:
         db.close()
+        
+
+# Evaluate an execution using the Gemini LLM judge and save the result.
+def evaluate_execution_with_judge(
+    execution_id: UUID
+) -> EvaluationResponse:
+    db = SessionLocal()
+
+    try:
+        execution = (
+            db.query(ExecutionDB)
+            .filter(ExecutionDB.id == execution_id)
+            .first()
+        )
+
+        if execution is None:
+            raise ValueError("Execution not found.")
+
+        if execution.status != "completed":
+            raise ValueError(
+                "Only completed executions can be evaluated."
+            )
+
+        task = execution.task or ""
+        result = execution.result or ""
+
+        if not result.strip():
+            raise ValueError("Execution has no result to evaluate.")
+
+        # Ask Gemini to assess the response semantically.
+        judge_result = evaluate_with_llm_judge(
+            task=task,
+            result=result
+        )
+
+        # Save the judge evaluation separately from rule-based results.
+        feedback = (
+            f"Relevance: {judge_result.relevance_reason}\n"
+            f"Completeness: {judge_result.completeness_reason}\n"
+            f"Clarity: {judge_result.clarity_reason}\n"
+            f"Accuracy: {judge_result.accuracy_reason}\n"
+            f"Overall: {judge_result.feedback}"
+        )
+
+        evaluation = EvaluationDB(
+            id=uuid4(),
+            execution_id=execution.id,
+            relevance_score=judge_result.relevance_score,
+            completeness_score=judge_result.completeness_score,
+            clarity_score=judge_result.clarity_score,
+            accuracy_score=judge_result.accuracy_score,
+            overall_score=judge_result.overall_score,
+            evaluation_method="llm_judge",
+            feedback=feedback,
+            evaluated_at=datetime.now(timezone.utc)
+        )
+
+        db.add(evaluation)
+        db.commit()
+        db.refresh(evaluation)
+
+        return EvaluationResponse.model_validate(evaluation)
+
+    except Exception:
+        db.rollback()
+        raise
+
+    finally:
+        db.close()
+
